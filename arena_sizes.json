@@ -1,0 +1,79 @@
+{
+  "ЛД Arena Play Юг": {
+    "length": 60,
+    "width": 30,
+    "confidence": "high",
+    "source": "https://arenaplay.ru/ice-rinks — «Большой лед – 60х30м. Малый лед – 32х18м» (страница «Две ледовые площадки» арены Юг, ул. А. Монаховой 21Б)",
+    "note": "League games use the big rink; the 32×18 one is a training rink."
+  },
+  "ЛД Arena Play Север тр.": {
+    "length": 56,
+    "width": 26,
+    "confidence": "high",
+    "source": "https://arenaplay.ru/sever — «Две ледовые арены 56х26»; https://arenaplay-north.ledokat.ru — арена А 56x26, арена Б 56x26",
+    "note": "Both rinks in the complex are 56×26; «гл.»/«тр.» only distinguishes the halls."
+  },
+  "ЛД Триумф": {
+    "length": 58,
+    "width": 28,
+    "confidence": "high",
+    "source": "https://kartasporta.ru/catalogue/sport/ledovyy_dvorets_triumf_775/ — «Размер поля 58х28»; https://triumf.ledokat.ru — 58 x 28",
+    "note": "Химки, ул. Совхозная 23."
+  },
+  "ЛД Мосфильм": {
+    "length": 56,
+    "width": 26,
+    "confidence": "medium",
+    "source": "https://nphl.ru/?sid=42&type_id=1 — «канадская площадка 56 на 26 м»; https://sportvokrug.ru — «размер ледовой площадки 56х26» (Мосфильмовская 41 к3)",
+    "note": "Sources describe the adjacent rink at Мосфильмовская 41к3; the league lists 41к2."
+  },
+  "Лед на Мосфильмовской": {
+    "length": 56,
+    "width": 26,
+    "confidence": "high",
+    "source": "https://nphl.ru/?sid=42&type_id=1 — «канадская площадка 56 на 26 м»; https://sportvokrug.ru — «размер ледовой площадки 56х26»",
+    "note": "Same rink as ЛД Мосфильм under SHL's name."
+  },
+  "Южный Лёд": {
+    "length": 56,
+    "width": 26,
+    "confidence": "high",
+    "source": "https://southarena.ledokat.ru — «Площадка 2 56 x 26», «Площадка 3 56 x 26» (в комплексе также есть 60×30); использование малой арены в SHL подтверждено пользователем",
+    "note": "SHL играет на малой арене 56×26, не на 60×30."
+  },
+  "ЛК RigaIceLand": {
+    "length": 60,
+    "width": 30,
+    "confidence": "user",
+    "source": "По правке пользователя — большой лёд; официальный сайт https://rigaiceland.ru при этом указывает «канадское поле 56×26 м», поэтому размер 60×30 принят как большой стандарт",
+    "note": "Красногорск, Новорижское шоссе 26 км; если известны точные метры — поправить здесь."
+  },
+  "Ice Athletics Новокосино": {
+    "length": 56,
+    "width": 26,
+    "confidence": "high",
+    "source": "https://iceathletics.ru — «Две ледовые арены … Размеры: 56х26»; https://ice-profy.ru — «Две арены 56х26»",
+    "note": "One page mentions 56×25; official site says 56×26."
+  },
+  "ЛД Сокольники": {
+    "length": 58,
+    "width": 26,
+    "confidence": "medium",
+    "source": "https://ld-sokolniki.ru — большая арена 60x26, малая (тренировочная) 58x26; https://sport.mos.ru — площадь малого поля 1508 м² (58×26)",
+    "note": "РКС играет на тренировочной (малой) арене 58×26, а не на большой 60×26 — уточнено пользователем."
+  },
+  "Новогорск Динамо": {
+    "length": 60,
+    "width": 30,
+    "confidence": "medium",
+    "source": "https://sportarenda.com/hockey/page/10 — УТЦ «Новогорск»: «60 х 30м., 60 х 26м.»; https://super.camp/bases/novogorsk — ледовая арена 30х60",
+    "note": "Training base with several rinks; assumed the 60×30 main one."
+  },
+  "Олимп Арена": {
+    "length": 58,
+    "width": 26,
+    "confidence": "high",
+    "source": "https://arena-olimp.ru — «2 ледовых поля 58×26 м», «Стандарт 58×26 м»",
+    "note": "Автомобильный проезд 4к5."
+  }
+}

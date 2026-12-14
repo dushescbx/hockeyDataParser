@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# regenerable name cache (build by player_arena.py)
+league_players.json
