@@ -3,5 +3,15 @@ __pycache__/
 .venv/
 venv/
 
-# regenerable name cache (build by player_arena.py)
+# generated outputs — rebuild with the scripts
+matches_*.csv
+matches_*.json
+arena_stats*.csv
+player_arena*.csv
+arena_chart*.svg
+arena_chart*.html
+
+# regenerable name cache (built by player_arena.py)
 league_players.json
+
+# arena_sizes.json is NOT ignored: it is hand-maintained source data with sources

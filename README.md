@@ -6,6 +6,11 @@ Parses match results and venues for a team on
 `https://hltr.ru/teams/<id>` and `https://shlmos.ru/team/<id>` — pass the URL
 and the season/tournament is detected automatically.
 
+Generated outputs (`matches_*.csv|json`, `arena_stats*.csv`,
+`player_arena*.csv`, `arena_chart*.svg|html`) are gitignored — recreate them by
+running the scripts. `arena_sizes.json` is hand-maintained source data and is
+kept in the repo.
+
 The site is an Angular app; its data comes from the public JSON API of the
 platform, so no HTML scraping is needed:
 
