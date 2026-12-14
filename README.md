@@ -82,6 +82,32 @@ Pure-stdlib SVG: left panel plots every match (rink area vs goal difference,
 coloured by win/draw/loss, with the least-squares line and Pearson r), right
 panel shows win share per arena sorted by area.
 
+## Power play and penalty kill
+
+`special_teams.py` parses realization of power play (большинство) and penalty
+kill (меньшинство). Per-game event logs come from
+`mtgame.ru/api/v1/tournament_hockey_game/<game_id>/logs/`, team ownership of
+`game_user_id` from `/api/v1/tournament_game/<game_id>/users/`, and penalty
+minutes from `/api/v1/hockey_statistic/?group_by=team&game_id=…`:
+
+- a PP/PK opportunity is a non-coincidental minor/major/match penalty by the
+  opponent (PP) or by the team itself (PK);
+- PP goals and shots are log events by the team with `advantage=power_play`;
+  PK goals/shots against are the opponent's `power_play` events; shorthanded
+  goals are the team's `advantage=shorthanded` goals;
+- `Реализ.` in PP = PP goals / PP opportunities;
+- `Реализ.` in PK = (PK opportunities − PP goals against) / PK opportunities;
+- `Реализ. бросков` = PP goals / PP shots (the API's `pp_goals_percent`).
+
+The script prints season totals, a match-by-match table, and a breakdown by
+arena (using `arena_sizes.json` when available).
+
+```sh
+python special_teams.py 5337
+python special_teams.py 5337 --csv special_teams.csv
+python special_teams.py 5337 --all-rounds
+```
+
 ## Per-player goals/assists by arena
 
 ```sh

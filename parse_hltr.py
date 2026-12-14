@@ -16,6 +16,8 @@ Usage:
 Stdlib only (Python 3.9+).
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
 import json

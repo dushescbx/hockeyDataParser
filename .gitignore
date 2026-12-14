@@ -8,6 +8,7 @@ matches_*.csv
 matches_*.json
 arena_stats*.csv
 player_arena*.csv
+special_teams*.csv
 arena_chart*.svg
 arena_chart*.html
 
