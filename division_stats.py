@@ -163,36 +163,45 @@ def main(argv: list[str] | None = None) -> int:
         })
     rows.sort(key=lambda r: (meta.get(r["team_id"], {}).get("order", 10 ** 6), -r["points"], -r["gd"], r["team"]))
 
-    header = ("#", "Команда", "И", "В-Н-П", "О", "Голы", "PP гол/поп", "PP%", "PP броски",
-              "PK гол/поп", "PK%", "Сейвы PK%", "SHG", "PIM")
-    table = []
-    for i, r in enumerate(rows, 1):
-        table.append((
-            i,
-            r["team"],
-            r["games"],
-            f"{r['wins']}-{r['draws']}-{r['losses']}",
-            r["points"],
-            f"{r['gf']}:{r['ga']}",
-            f"{r['pp_goals']}/{r['pp_opps']}",
-            fmt_pct(r["pp_pct"]),
-            r["pp_shots"],
-            f"{r['pk_goals_against']}/{r['pk_opps']}",
-            fmt_pct(r["pk_pct"]),
-            fmt_pct(r["pk_save_pct"]),
-            r["sh_goals_for"],
-            r["pim"],
+    def _metric_key(value, opps):
+        return (-(value if value is not None else -1.0), -opps)
+
+    pp_sorted = sorted(rows, key=lambda r: (_metric_key(r["pp_pct"], r["pp_opps"]), r["team"]))
+    pk_sorted = sorted(rows, key=lambda r: (_metric_key(r["pk_pct"], r["pk_opps"]), r["team"]))
+
+    pp_header = ("#", "Команда", "И", "В-Н-П", "О", "PP голы", "PP попытки", "PP%", "Проп. в больш.")
+    pp_table = []
+    for i, r in enumerate(pp_sorted, 1):
+        pp_table.append((
+            i, r["team"], r["games"], f"{r['wins']}-{r['draws']}-{r['losses']}", r["points"],
+            r["pp_goals"], r["pp_opps"], fmt_pct(r["pp_pct"]), r["sh_goals_against"],
+        ))
+
+    pk_header = ("#", "Команда", "И", "В-Н-П", "О", "PK пропущено", "PK попытки", "PK%",
+                 "Сейвы PK%", "SHG", "PIM")
+    pk_table = []
+    for i, r in enumerate(pk_sorted, 1):
+        pk_table.append((
+            i, r["team"], r["games"], f"{r['wins']}-{r['draws']}-{r['losses']}", r["points"],
+            r["pk_goals_against"], r["pk_opps"], fmt_pct(r["pk_pct"]), fmt_pct(r["pk_save_pct"]),
+            r["sh_goals_for"], r["pim"],
         ))
 
     print(f"Дивизион: турнир {tournament_id} · матчей: {len(games)} · команд: {len(rows)}\n")
-    print_table(header, table)
-    print("PP гол/поп — голы/попытки в большинстве; PK гол/поп — пропущено/попытки в меньшинстве; "
-          "Сейвы PK% — отражённые броски в меньшинстве; SHG — голы в меньшинстве; PIM — штрафные минуты.")
+    print("=== Большинство (PP) ===")
+    print_table(pp_header, pp_table)
+    print("\n=== Меньшинство (PK) ===")
+    print_table(pk_header, pk_table)
+    print("PP% — голы в большинстве / попытки большинства; Проп. в больш. — пропущенные шайбы при нашем "
+          "большинстве (голы соперника в меньшинстве).\n"
+          "PK% — (попытки меньшинства − пропущено) / попытки; Сейвы PK% — отражённые броски в меньшинстве; "
+          "SHG — голы в меньшинстве; PIM — штрафные минуты.\n"
+          "Каждая таблица отсортирована по своей реализации (при равенстве — по числу попыток).")
 
     if args.csv:
         fields = ["rank", "team_id", "team", "group", "games", "wins", "draws", "losses", "points",
-                  "gf", "ga", "gd", "pp_goals", "pp_opps", "pp_pct", "pp_shots", "pp_sog",
-                  "pp_shot_pct", "pk_goals_against", "pk_opps", "pk_pct", "pk_shots_against",
+                  "gf", "ga", "gd", "pp_goals", "pp_opps", "pp_pct",
+                  "pk_goals_against", "pk_opps", "pk_pct", "pk_shots_against",
                   "pk_sog_against", "pk_save_pct", "sh_goals_for", "sh_goals_against", "pim",
                   "net_special"]
         with open(args.csv, "w", newline="", encoding="utf-8-sig") as fh:
@@ -201,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             for i, r in enumerate(rows, 1):
                 rec = {k: r.get(k) for k in fields}
                 rec["rank"] = i
-                for k in ("pp_pct", "pp_shot_pct", "pk_pct", "pk_save_pct"):
+                for k in ("pp_pct", "pk_pct", "pk_save_pct"):
                     rec[k] = round(r[k], 1) if r[k] is not None else ""
                 writer.writerow(rec)
         print(f"\nCSV: {args.csv}")
@@ -210,35 +219,41 @@ def main(argv: list[str] | None = None) -> int:
         def cell(v):
             return html.escape(str(v))
 
-        body = []
-        for i, (row, r) in enumerate(zip(table, rows), 1):
-            cls = "highlight" if r["team_id"] == team_id else ("alt" if i % 2 == 0 else "")
-            tds = "".join(
-                f'<td class="num">{cell(v)}</td>' if j not in (1,) else f'<td class="team">{cell(v)}</td>'
-                for j, v in enumerate(row)
-            )
-            body.append(f'<tr class="{cls}">{tds}</tr>')
-        thead = "".join(f"<th>{cell(h)}</th>" for h in header)
+        def render_table(header_, table_, sorted_rows):
+            head = "".join(f"<th>{cell(h)}</th>" for h in header_)
+            body = []
+            for i, (row, r) in enumerate(zip(table_, sorted_rows), 1):
+                cls = "highlight" if r["team_id"] == team_id else ("alt" if i % 2 == 0 else "")
+                tds = "".join(
+                    f'<td class="num">{cell(v)}</td>' if j != 1 else f'<td class="team">{cell(v)}</td>'
+                    for j, v in enumerate(row)
+                )
+                body.append(f'<tr class="{cls}">{tds}</tr>')
+            return f'<table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
+
+        pp_html = render_table(pp_header, pp_table, pp_sorted)
+        pk_html = render_table(pk_header, pk_table, pk_sorted)
         page = f"""<!doctype html>
 <html lang="ru"><meta charset="utf-8"><title>Спецбригады дивизиона — турнир {tournament_id}</title>
 <style>
 body{{font-family:Inter,Segoe UI,Arial,sans-serif;background:#f4f5f8;color:#1c1e26;margin:0;padding:28px}}
-h1{{font-size:20px;margin:0 0 4px}} p.sub{{color:#6b7280;margin:0 0 18px;font-size:13px}}
-table{{border-collapse:collapse;width:100%;max-width:1180px;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 2px 14px #0001;font-size:13px}}
+h1{{font-size:20px;margin:0 0 4px}} h2{{font-size:16px;margin:26px 0 8px}}
+p.sub{{color:#6b7280;margin:0 0 8px;font-size:13px}}
+table{{border-collapse:collapse;width:100%;max-width:1050px;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 2px 14px #0001;font-size:13px}}
 th{{background:#1f2937;color:#fff;padding:9px 8px;text-align:center;font-weight:600;white-space:nowrap}}
 td{{padding:8px;border-bottom:1px solid #eef0f4;text-align:center;white-space:nowrap}}
 td.team{{text-align:left;font-weight:600}} tr.alt td{{background:#fafbfc}}
 tr.highlight td{{background:#fff4d6;font-weight:700}}
-tr:hover td{{background:#eef4ff}}
-.note{{color:#6b7280;font-size:12px;margin-top:12px;max-width:1180px}}
+.note{{color:#6b7280;font-size:12px;margin-top:14px;max-width:1050px}}
 </style>
 <h1>Спецбригады дивизиона · турнир {tournament_id}</h1>
-<p class="sub">Матчей: {len(games)} · команд: {len(rows)} · выделена команда-запрос (id {team_id})</p>
-<table><thead><tr>{thead}</tr></thead><tbody>{''.join(body)}</tbody></table>
-<p class="note">PP гол/поп — голы/попытки в большинстве · PP% — голы / попытки · PP броски — броски в большинстве ·
-PK гол/поп — пропущено/попытки в меньшинстве · PK% — (попытки − пропущено) / попытки ·
-Сейвы PK% — отражённые броски в меньшинстве · SHG — голы в меньшинстве · PIM — штрафные минуты.<br>
-Сортировка: очки (2 за победу, 1 за ничью), затем разница шайб.</p>
+<p class="sub">Матчей: {len(games)} · команд: {len(rows)} · выделена команда-запрос (id {team_id}) · сортировка внутри каждой таблицы — по её реализации</p>
+<h2>Большинство (PP)</h2>
+{pp_html}
+<h2>Меньшинство (PK)</h2>
+{pk_html}
+<p class="note">PP% — голы в большинстве / попытки большинства · Проп. в больш. — пропущенные шайбы при нашем большинстве (голы соперника в меньшинстве).<br>
+PK% — (попытки меньшинства − пропущено) / попытки · Сейвы PK% — отражённые броски в меньшинстве · SHG — голы в меньшинстве · PIM — штрафные минуты.</p>
 </html>"""
         Path(args.html).write_text(page, encoding="utf-8")
         print(f"HTML: {args.html}")

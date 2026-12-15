@@ -111,10 +111,13 @@ python special_teams.py 5337 --all-rounds
 ## Division-wide special teams
 
 `division_stats.py` pulls every closed game of the team's tournament, parses
-both sides' event logs with `special_teams.parse_game` and prints one table for
-all teams of the division: standing (И, В-Н-П, О, голы), PP goals/opportunities/%,
-PP shots, PK goals against/opportunities/%, PK save %, SHG, PIM. Row order
-follows the official tournament standings.
+both sides' event logs with `special_teams.parse_game` and prints two tables
+for all teams of the division, each sorted by its own efficiency:
+
+- **Большинство (PP):** И, В-Н-П, О, PP голы, PP попытки, PP%, Проп. в больш.
+  (goals conceded while on the power play = opponent's shorthanded goals);
+- **Меньшинство (PK):** И, В-Н-П, О, PK пропущено, PK попытки, PK%,
+  Сейвы PK%, SHG (голы в меньшинстве), PIM.
 
 ```sh
 python division_stats.py https://shlmos.ru/team/5320 --csv division.csv --html division.html
