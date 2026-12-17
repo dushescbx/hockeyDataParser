@@ -19,6 +19,9 @@ Usage:
     python special_teams.py 5337
     python special_teams.py https://hltr.ru/teams/5337 --csv special_teams.csv
     python special_teams.py 5337 --all-rounds
+ python3 special_teams.py 5337 --penalties
+ python3 special_teams.py https://shlmos.ru/team/5320 --penalties
+
 """
 
 from __future__ import annotations
@@ -45,7 +48,9 @@ SIZES_FILE = Path(__file__).with_name("arena_sizes.json")
 
 # Penalties that put the offending team a skater down.
 PP_PENALTY_TYPES = {"minor_penalty", "major_penalty", "match_penalty"}
-PENALTY_TYPE_ORDER = ("minor_penalty", "major_penalty", "match_penalty")
+# Penalty types counted by --penalties.
+PENALTY_TYPE_ORDER = ("minor_penalty", "major_penalty")
+PENALTY_STAT_TYPES = set(PENALTY_TYPE_ORDER)
 SHOT_TYPES = {"goal", "shot_on_goal", "shot_miss", "shot_blocked"}
 SOG_TYPES = {"goal", "shot_on_goal"}
 
@@ -199,12 +204,12 @@ def parse_game(logs: list[dict], team_map: dict[int, int], team_id: int) -> dict
 
 
 def parse_penalties(logs: list[dict], team_map: dict[int, int], team_id: int) -> tuple[dict, dict]:
-    """Count team penalties of PP_PENALTY_TYPES by type and by penalized player."""
+    """Count team minor/major penalties by type and by penalized player."""
     totals = {log_type: 0 for log_type in PENALTY_TYPE_ORDER}
     players: dict[int, dict] = {}
     for entry in logs:
         log_type = entry.get("log_type")
-        if log_type not in PP_PENALTY_TYPES:
+        if log_type not in PENALTY_STAT_TYPES:
             continue
         actor_id = entry.get("game_user_id")
         offender_id = entry.get("penalized_game_user_id") or actor_id
@@ -377,7 +382,7 @@ def print_penalties(rows: list[dict]) -> None:
         return f"{count / games:.2f}" if games else "—"
 
     total_all = sum(totals.values())
-    print("\n=== Штрафы команды (PP_PENALTY_TYPES) ===")
+    print("\n=== Штрафы команды (minor_penalty, major_penalty) ===")
     print_table(
         ("Тип", "Всего", "За матч"),
         [
@@ -452,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--penalties",
         action="store_true",
-        help="show team penalties by PP_PENALTY_TYPES, totals and per match",
+        help="show team minor/major penalties, totals and per match",
     )
     args = parser.parse_args(argv)
 
