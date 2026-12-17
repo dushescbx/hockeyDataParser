@@ -21,6 +21,7 @@ Usage:
     python special_teams.py 5337 --all-rounds
  python3 special_teams.py 5337 --penalties
  python3 special_teams.py https://shlmos.ru/team/5320 --penalties
+ python3 special_teams.py 5337 --periods
 
 """
 
@@ -51,6 +52,7 @@ PP_PENALTY_TYPES = {"minor_penalty", "major_penalty", "match_penalty"}
 # Penalty types counted by --penalties.
 PENALTY_TYPE_ORDER = ("minor_penalty", "major_penalty")
 PENALTY_STAT_TYPES = set(PENALTY_TYPE_ORDER)
+PENALTY_MINUTES = {"minor_penalty": 2, "major_penalty": 5}
 SHOT_TYPES = {"goal", "shot_on_goal", "shot_miss", "shot_blocked"}
 SOG_TYPES = {"goal", "shot_on_goal"}
 
@@ -223,6 +225,56 @@ def parse_penalties(logs: list[dict], team_map: dict[int, int], team_id: int) ->
     return totals, players
 
 
+PERIOD_STAT_KEYS = ("goals_for", "goals_against")
+
+
+def new_period_bucket() -> dict:
+    return {key: 0 for key in PERIOD_STAT_KEYS}
+
+
+def parse_periods(logs: list[dict], team_map: dict[int, int], team_id: int) -> dict[int, dict]:
+    """Count goals for and against by period for one team."""
+    periods: dict[int, dict] = defaultdict(new_period_bucket)
+    for entry in logs:
+        if entry.get("log_type") != "goal":
+            continue
+        period = entry.get("period")
+        if period is None:
+            continue
+        actor_team = team_map.get(entry.get("game_user_id"))
+        if actor_team is None:
+            continue
+        bucket = periods[int(period)]
+        if actor_team == team_id:
+            bucket["goals_for"] += 1
+        else:
+            bucket["goals_against"] += 1
+    return dict(periods)
+
+
+def print_periods(rows: list[dict]) -> None:
+    totals: dict[int, dict] = {}
+    for row in rows:
+        for period, parsed in row.get("_periods", {}).items():
+            bucket = totals.setdefault(period, new_period_bucket())
+            for key in PERIOD_STAT_KEYS:
+                bucket[key] += parsed.get(key, 0)
+
+    def period_name(period: int) -> str:
+        return str(period) if period <= 3 else ("ОТ" if period == 4 else f"{period}")
+
+    table = []
+    overall = new_period_bucket()
+    for period in sorted(totals):
+        b = totals[period]
+        for key in PERIOD_STAT_KEYS:
+            overall[key] += b.get(key, 0)
+        table.append((period_name(period), b["goals_for"], b["goals_against"]))
+    table.append(("Итого", overall["goals_for"], overall["goals_against"]))
+    print("\n=== Голы по периодам ===")
+    print_table(("Период", "Голы", "Пропущенные"), table)
+
+
 def empty_summary() -> dict:
     return {key: 0 for key in STAT_KEYS}
 
@@ -378,35 +430,48 @@ def print_penalties(rows: list[dict]) -> None:
             for log_type, count in info["counts"].items():
                 bucket["counts"][log_type] += count
 
-    def per_game(count: int) -> str:
-        return f"{count / games:.2f}" if games else "—"
+    def per_game(value: int) -> str:
+        return f"{value / games:.2f}" if games else "—"
+
+    def minutes(counts: dict) -> int:
+        return sum(counts.get(t, 0) * PENALTY_MINUTES[t] for t in PENALTY_TYPE_ORDER)
 
     total_all = sum(totals.values())
+    total_minutes = minutes(totals)
     print("\n=== Штрафы команды (minor_penalty, major_penalty) ===")
     print_table(
-        ("Тип", "Всего", "За матч"),
+        ("Тип", "Всего", "За матч", "Минуты", "Мин/матч"),
         [
-            (log_type, totals[log_type], per_game(totals[log_type]))
+            (
+                log_type,
+                totals[log_type],
+                per_game(totals[log_type]),
+                totals[log_type] * PENALTY_MINUTES[log_type],
+                per_game(totals[log_type] * PENALTY_MINUTES[log_type]),
+            )
             for log_type in PENALTY_TYPE_ORDER
         ]
-        + [("Итого", total_all, per_game(total_all))],
+        + [("Итого", total_all, per_game(total_all), total_minutes, per_game(total_minutes))],
     )
 
     player_table = []
     for bucket in sorted(
         players.values(),
-        key=lambda b: (-sum(b["counts"].values()), b["name"]),
+        key=lambda b: (-minutes(b["counts"]), -sum(b["counts"].values()), b["name"]),
     ):
         total = sum(bucket["counts"].values())
+        total_min = minutes(bucket["counts"])
         player_table.append((
             bucket["name"],
             *(bucket["counts"][log_type] for log_type in PENALTY_TYPE_ORDER),
             total,
             per_game(total),
+            total_min,
+            per_game(total_min),
         ))
     print("\n=== Штрафы по игрокам ===")
     print_table(
-        ("Игрок", *PENALTY_TYPE_ORDER, "Всего", "За матч"),
+        ("Игрок", *PENALTY_TYPE_ORDER, "Всего", "За матч", "Минуты", "Мин/матч"),
         player_table,
     )
 
@@ -459,6 +524,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="show team minor/major penalties, totals and per match",
     )
+    parser.add_argument(
+        "--periods",
+        action="store_true",
+        help="show goals for and against by period",
+    )
     args = parser.parse_args(argv)
 
     team_id = parse_team_id(args.team)
@@ -498,6 +568,7 @@ def main(argv: list[str] | None = None) -> int:
             for pid, counts in penalty_players.items():
                 key, name = player_info.get(pid, (pid, f"#{pid}"))
                 named_players[key] = {"name": name, "counts": counts}
+        period_stats = parse_periods(logs, team_map, team_id) if args.periods else {}
         if own_stats or opp_stats:
             game["has_pim"] = True
             game["pim_for"] = int(own_stats.get("penalty_minutes") or 0)
@@ -512,6 +583,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.penalties:
             row["_penalty_totals"] = penalty_totals
             row["_penalty_players"] = named_players
+        if args.periods:
+            row["_periods"] = period_stats
         enriched.append(row)
 
     if not enriched:
@@ -523,6 +596,8 @@ def main(argv: list[str] | None = None) -> int:
     print_overall(summary)
     if args.penalties:
         print_penalties(enriched)
+    if args.periods:
+        print_periods(enriched)
     print_per_game(enriched)
     print_by_arena(enriched, load_sizes())
 

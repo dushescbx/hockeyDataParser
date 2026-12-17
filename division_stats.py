@@ -21,6 +21,7 @@ from pathlib import Path
 
 from parse_hltr import API, discover_tournament, get_json, parse_team_id, site_of
 from special_teams import (
+    PENALTY_MINUTES,
     PENALTY_TYPE_ORDER,
     fetch_game_stats,
     fetch_logs,
@@ -212,7 +213,12 @@ def main(argv: list[str] | None = None) -> int:
         penalty_table = []
         for i, r in enumerate(rows, 1):
             total = sum(r[penalty_type] for penalty_type in PENALTY_TYPE_ORDER)
+            total_minutes = sum(
+                r[penalty_type] * PENALTY_MINUTES[penalty_type]
+                for penalty_type in PENALTY_TYPE_ORDER
+            )
             per_game = f"{total / r['games']:.2f}" if r["games"] else "—"
+            minutes_per_game = f"{total_minutes / r['games']:.2f}" if r["games"] else "—"
             penalty_table.append((
                 i,
                 r["group"] or "—",
@@ -221,10 +227,13 @@ def main(argv: list[str] | None = None) -> int:
                 *(r[penalty_type] for penalty_type in PENALTY_TYPE_ORDER),
                 total,
                 per_game,
+                total_minutes,
+                minutes_per_game,
             ))
         print("\n=== Штрафы команд (minor_penalty, major_penalty) ===")
         print_table(
-            ("#", "Дивизион", "Команда", "И", *PENALTY_TYPE_ORDER, "Всего", "За матч"),
+            ("#", "Дивизион", "Команда", "И", *PENALTY_TYPE_ORDER,
+             "Всего", "За матч", "Минуты", "Мин/матч"),
             penalty_table,
         )
     print("PP% — голы в большинстве / попытки большинства; Проп. в больш. — пропущенные шайбы при нашем "
