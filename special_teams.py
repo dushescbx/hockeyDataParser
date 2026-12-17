@@ -45,6 +45,7 @@ SIZES_FILE = Path(__file__).with_name("arena_sizes.json")
 
 # Penalties that put the offending team a skater down.
 PP_PENALTY_TYPES = {"minor_penalty", "major_penalty", "match_penalty"}
+PENALTY_TYPE_ORDER = ("minor_penalty", "major_penalty", "match_penalty")
 SHOT_TYPES = {"goal", "shot_on_goal", "shot_miss", "shot_blocked"}
 SOG_TYPES = {"goal", "shot_on_goal"}
 
@@ -76,17 +77,39 @@ def fetch_logs(game_id: int) -> list[dict] | None:
     return [row for row in data if isinstance(row, dict)]
 
 
+_USERS_CACHE: dict[int, list[dict]] = {}
+
+
+def fetch_users(game_id: int) -> list[dict]:
+    if game_id not in _USERS_CACHE:
+        try:
+            users = get_json(f"{API}/tournament_game/{game_id}/users/")
+        except Exception:
+            users = []
+        _USERS_CACHE[game_id] = [u for u in users if isinstance(u, dict)] if isinstance(users, list) else []
+    return _USERS_CACHE[game_id]
+
+
 def fetch_team_map(game_id: int) -> dict[int, int]:
     """game_user_id -> team_id."""
-    try:
-        users = get_json(f"{API}/tournament_game/{game_id}/users/")
-    except Exception:
-        return {}
     return {
         u["id"]: (u.get("team_user") or {}).get("team_id")
-        for u in users
-        if isinstance(u, dict) and u.get("id") is not None
+        for u in fetch_users(game_id)
+        if u.get("id") is not None
     }
+
+
+def fetch_player_info(game_id: int) -> dict[int, tuple[int, str]]:
+    """game_user_id -> (global user id, player full name)."""
+    info = {}
+    for u in fetch_users(game_id):
+        if u.get("id") is None:
+            continue
+        user = (u.get("team_user") or {}).get("user") or {}
+        parts = [user.get("last_name"), user.get("first_name")]
+        name = " ".join(p for p in parts if p) or f"#{u['id']}"
+        info[u["id"]] = (user.get("id") or u["id"], name)
+    return info
 
 
 def fetch_game_stats(game_id: int) -> dict[int, dict]:
@@ -173,6 +196,26 @@ def parse_game(logs: list[dict], team_map: dict[int, int], team_id: int) -> dict
                 out["sh_goals_against"] += 1
 
     return out
+
+
+def parse_penalties(logs: list[dict], team_map: dict[int, int], team_id: int) -> tuple[dict, dict]:
+    """Count team penalties of PP_PENALTY_TYPES by type and by penalized player."""
+    totals = {log_type: 0 for log_type in PENALTY_TYPE_ORDER}
+    players: dict[int, dict] = {}
+    for entry in logs:
+        log_type = entry.get("log_type")
+        if log_type not in PP_PENALTY_TYPES:
+            continue
+        actor_id = entry.get("game_user_id")
+        offender_id = entry.get("penalized_game_user_id") or actor_id
+        offender_team = team_map.get(offender_id, team_map.get(actor_id))
+        if offender_team != team_id:
+            continue
+        totals[log_type] += 1
+        if offender_id is not None:
+            bucket = players.setdefault(offender_id, {t: 0 for t in PENALTY_TYPE_ORDER})
+            bucket[log_type] += 1
+    return totals, players
 
 
 def empty_summary() -> dict:
@@ -314,6 +357,55 @@ def print_by_arena(rows: list[dict], sizes: dict) -> None:
     print_table(header, table)
 
 
+def print_penalties(rows: list[dict]) -> None:
+    games = len(rows)
+    totals = {log_type: 0 for log_type in PENALTY_TYPE_ORDER}
+    players: dict[int, dict] = {}
+    for row in rows:
+        for log_type, count in row.get("_penalty_totals", {}).items():
+            totals[log_type] += count
+        for key, info in row.get("_penalty_players", {}).items():
+            bucket = players.setdefault(
+                key,
+                {"name": info["name"], "counts": {t: 0 for t in PENALTY_TYPE_ORDER}},
+            )
+            bucket["name"] = info["name"]
+            for log_type, count in info["counts"].items():
+                bucket["counts"][log_type] += count
+
+    def per_game(count: int) -> str:
+        return f"{count / games:.2f}" if games else "—"
+
+    total_all = sum(totals.values())
+    print("\n=== Штрафы команды (PP_PENALTY_TYPES) ===")
+    print_table(
+        ("Тип", "Всего", "За матч"),
+        [
+            (log_type, totals[log_type], per_game(totals[log_type]))
+            for log_type in PENALTY_TYPE_ORDER
+        ]
+        + [("Итого", total_all, per_game(total_all))],
+    )
+
+    player_table = []
+    for bucket in sorted(
+        players.values(),
+        key=lambda b: (-sum(b["counts"].values()), b["name"]),
+    ):
+        total = sum(bucket["counts"].values())
+        player_table.append((
+            bucket["name"],
+            *(bucket["counts"][log_type] for log_type in PENALTY_TYPE_ORDER),
+            total,
+            per_game(total),
+        ))
+    print("\n=== Штрафы по игрокам ===")
+    print_table(
+        ("Игрок", *PENALTY_TYPE_ORDER, "Всего", "За матч"),
+        player_table,
+    )
+
+
 def print_per_game(rows: list[dict]) -> None:
     header = ("Дата", "Арена", "Соперник", "Счёт", "PP гол/поп", "PP%",
               "PP броски", "PK гол/поп", "PK%", "SHG", "PIM")
@@ -357,6 +449,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--round", type=int, help="only this round id")
     parser.add_argument("--all-rounds", action="store_true", help="include other stages")
     parser.add_argument("--csv", metavar="PATH", help="write the per-game table to CSV")
+    parser.add_argument(
+        "--penalties",
+        action="store_true",
+        help="show team penalties by PP_PENALTY_TYPES, totals and per match",
+    )
     args = parser.parse_args(argv)
 
     team_id = parse_team_id(args.team)
@@ -389,6 +486,13 @@ def main(argv: list[str] | None = None) -> int:
         opp_stats = stats.get(opp_id) or {}
 
         game = parse_game(logs, team_map, team_id)
+        if args.penalties:
+            penalty_totals, penalty_players = parse_penalties(logs, team_map, team_id)
+            player_info = fetch_player_info(row["game_id"])
+            named_players = {}
+            for pid, counts in penalty_players.items():
+                key, name = player_info.get(pid, (pid, f"#{pid}"))
+                named_players[key] = {"name": name, "counts": counts}
         if own_stats or opp_stats:
             game["has_pim"] = True
             game["pim_for"] = int(own_stats.get("penalty_minutes") or 0)
@@ -400,6 +504,9 @@ def main(argv: list[str] | None = None) -> int:
 
         row = dict(row)
         row.update(game)
+        if args.penalties:
+            row["_penalty_totals"] = penalty_totals
+            row["_penalty_players"] = named_players
         enriched.append(row)
 
     if not enriched:
@@ -409,6 +516,8 @@ def main(argv: list[str] | None = None) -> int:
     summary = summarize_rows(enriched)
     print(f"Матчей: {summary['games']}\n")
     print_overall(summary)
+    if args.penalties:
+        print_penalties(enriched)
     print_per_game(enriched)
     print_by_arena(enriched, load_sizes())
 
