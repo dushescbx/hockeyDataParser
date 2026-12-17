@@ -8,7 +8,7 @@ which also carries the arena ("tournament_court") and its address
 ("location") for every game.
 
 Usage:
-    python parse_hltr.py https://hltr.ru/teams/5337
+    python3 parse_hltr.py https://hltr.ru/teams/5337
     python parse_hltr.py 5337 --all-seasons
     python parse_hltr.py 5337 --tournament 4077 --include-unplayed
     python parse_hltr.py 5337 --csv matches.csv --json matches.json

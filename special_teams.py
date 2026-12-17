@@ -414,6 +414,39 @@ def print_by_arena(rows: list[dict], sizes: dict) -> None:
     print_table(header, table)
 
 
+def print_arena_records(rows: list[dict], sizes: dict) -> None:
+    """Win/draw/loss record by arena and rink dimensions."""
+    groups = defaultdict(list)
+    for row in rows:
+        size = size_of(row["arena"], sizes) or {}
+        groups[(row["arena"], size.get("length"), size.get("width"))].append(row)
+
+    header = ("Арена", "Размер", "И", "В", "Н", "П", "В%", "О")
+    table = []
+    for (arena, length, width), group in sorted(
+        groups.items(),
+        key=lambda kv: ((kv[0][1] or 0) * (kv[0][2] or 0), kv[0][0]),
+    ):
+        wins = sum(1 for r in group if r.get("result") == "победа")
+        draws = sum(1 for r in group if r.get("result") == "ничья")
+        losses = sum(1 for r in group if r.get("result") == "поражение")
+        games = len(group)
+        points = 2 * wins + draws
+        size_label = f"{length}×{width}" if length and width else "—"
+        table.append((
+            arena or "—",
+            size_label,
+            games,
+            wins,
+            draws,
+            losses,
+            fmt_pct(pct(wins, games)),
+            points,
+        ))
+    print("\n=== Результаты по аренам ===")
+    print_table(header, table)
+
+
 def print_penalties(rows: list[dict]) -> None:
     games = len(rows)
     totals = {log_type: 0 for log_type in PENALTY_TYPE_ORDER}
@@ -503,6 +536,66 @@ def print_per_game(rows: list[dict]) -> None:
     print_table(header, table)
 
 
+def collect_team_rows(
+    team_id: int,
+    tournament_id: int | None,
+    league: int = 12,
+    round_id: int | None = None,
+    all_rounds: bool = False,
+    with_periods: bool = False,
+    with_penalties: bool = False,
+) -> list[dict]:
+    """Load closed matches of a team and enrich them with parsed log stats."""
+    rounds = fetch_rounds(tournament_id)
+    rows = build_rows(fetch_games(team_id, tournament_id, league), team_id, rounds)
+    if round_id is not None:
+        rows = [r for r in rows if r["round_id"] == round_id]
+    elif not all_rounds:
+        regular = [rid for rid, name in rounds.items() if "регуляр" in name.lower()]
+        if regular:
+            rows = [r for r in rows if r["round_id"] in regular]
+    rows = [r for r in rows if r["status"] == "closed"]
+
+    enriched = []
+    for row in rows:
+        logs = fetch_logs(row["game_id"])
+        if logs is None:
+            print(f"warning: no event logs for game {row['game_id']}, skipped", file=sys.stderr)
+            continue
+        team_map = fetch_team_map(row["game_id"])
+        stats = fetch_game_stats(row["game_id"])
+        own_stats = stats.get(team_id) or {}
+        opp_id = next((tid for tid in stats if tid != team_id), None)
+        opp_stats = stats.get(opp_id) or {}
+
+        game = parse_game(logs, team_map, team_id)
+        if with_penalties:
+            penalty_totals, penalty_players = parse_penalties(logs, team_map, team_id)
+            player_info = fetch_player_info(row["game_id"])
+            named_players = {}
+            for pid, counts in penalty_players.items():
+                key, name = player_info.get(pid, (pid, f"#{pid}"))
+                named_players[key] = {"name": name, "counts": counts}
+        if own_stats or opp_stats:
+            game["has_pim"] = True
+            game["pim_for"] = int(own_stats.get("penalty_minutes") or 0)
+            game["pim_against"] = int(opp_stats.get("penalty_minutes") or 0)
+        else:
+            game["has_pim"] = False
+            game["pim_for"] = 0
+            game["pim_against"] = 0
+
+        row = dict(row)
+        row.update(game)
+        if with_penalties:
+            row["_penalty_totals"] = penalty_totals
+            row["_penalty_players"] = named_players
+        if with_periods:
+            row["_periods"] = parse_periods(logs, team_map, team_id)
+        enriched.append(row)
+    return enriched
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -534,61 +627,17 @@ def main(argv: list[str] | None = None) -> int:
     team_id = parse_team_id(args.team)
     tournament_id = args.tournament or discover_tournament(team_id, site_of(args.team))
 
-    rounds = fetch_rounds(tournament_id)
-    rows = build_rows(fetch_games(team_id, tournament_id, args.league), team_id, rounds)
-    if args.round is not None:
-        rows = [r for r in rows if r["round_id"] == args.round]
-    elif not args.all_rounds:
-        regular = [rid for rid, name in rounds.items() if "регуляр" in name.lower()]
-        if regular:
-            rows = [r for r in rows if r["round_id"] in regular]
-    rows = [r for r in rows if r["status"] == "closed"]
-
-    if not rows:
-        print("No closed matches found.")
-        return 1
-
-    enriched = []
-    for row in rows:
-        logs = fetch_logs(row["game_id"])
-        if logs is None:
-            print(f"warning: no event logs for game {row['game_id']}, skipped", file=sys.stderr)
-            continue
-        team_map = fetch_team_map(row["game_id"])
-        stats = fetch_game_stats(row["game_id"])
-        own_stats = stats.get(team_id) or {}
-        opp_id = next((tid for tid in stats if tid != team_id), None)
-        opp_stats = stats.get(opp_id) or {}
-
-        game = parse_game(logs, team_map, team_id)
-        if args.penalties:
-            penalty_totals, penalty_players = parse_penalties(logs, team_map, team_id)
-            player_info = fetch_player_info(row["game_id"])
-            named_players = {}
-            for pid, counts in penalty_players.items():
-                key, name = player_info.get(pid, (pid, f"#{pid}"))
-                named_players[key] = {"name": name, "counts": counts}
-        period_stats = parse_periods(logs, team_map, team_id) if args.periods else {}
-        if own_stats or opp_stats:
-            game["has_pim"] = True
-            game["pim_for"] = int(own_stats.get("penalty_minutes") or 0)
-            game["pim_against"] = int(opp_stats.get("penalty_minutes") or 0)
-        else:
-            game["has_pim"] = False
-            game["pim_for"] = 0
-            game["pim_against"] = 0
-
-        row = dict(row)
-        row.update(game)
-        if args.penalties:
-            row["_penalty_totals"] = penalty_totals
-            row["_penalty_players"] = named_players
-        if args.periods:
-            row["_periods"] = period_stats
-        enriched.append(row)
-
+    enriched = collect_team_rows(
+        team_id,
+        tournament_id,
+        league=args.league,
+        round_id=args.round,
+        all_rounds=args.all_rounds,
+        with_periods=args.periods,
+        with_penalties=args.penalties,
+    )
     if not enriched:
-        print("No matches with event logs.")
+        print("No closed matches with event logs found.")
         return 1
 
     summary = summarize_rows(enriched)

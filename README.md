@@ -106,6 +106,21 @@ arena (using `arena_sizes.json` when available).
 python special_teams.py 5337
 python special_teams.py 5337 --csv special_teams.csv
 python special_teams.py 5337 --all-rounds
+python special_teams.py 5337 --penalties
+python special_teams.py 5337 --periods
+```
+
+`--periods` adds a period-by-period table of goals scored and goals conceded.
+
+### Team report
+
+`team_report.py` is a single command that prints the arena breakdown, a separate
+arena win/draw/loss table with rink dimensions (`В`, `Н`, `П`, `В%`, `О` =
+points), PP/PK totals and goals by period:
+
+```sh
+python team_report.py https://shlmos.ru/team/5320
+python team_report.py 5337 --all-rounds
 ```
 
 ## Division-wide special teams
