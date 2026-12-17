@@ -21,11 +21,13 @@ from pathlib import Path
 
 from parse_hltr import API, discover_tournament, get_json, parse_team_id, site_of
 from special_teams import (
+    PENALTY_TYPE_ORDER,
     fetch_game_stats,
     fetch_logs,
     fetch_team_map,
     fmt_pct,
     parse_game,
+    parse_penalties,
     pct,
     print_table,
 )
@@ -74,6 +76,8 @@ def fetch_team_meta(tournament_id: int) -> dict[int, dict]:
 def new_bucket() -> dict:
     b = {k: 0 for k in STAT_KEYS}
     b.update({"games": 0, "wins": 0, "draws": 0, "losses": 0, "gf": 0, "ga": 0, "pim": 0})
+    for penalty_type in PENALTY_TYPE_ORDER:
+        b[penalty_type] = 0
     return b
 
 
@@ -89,6 +93,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tournament", type=int, help="tournament id (default: detected)")
     parser.add_argument("--csv", metavar="PATH", help="write the table to CSV")
     parser.add_argument("--html", metavar="PATH", help="write a styled HTML table")
+    parser.add_argument(
+        "--penalties",
+        action="store_true",
+        help="show team minor/major penalties, totals and per match",
+    )
     args = parser.parse_args(argv)
 
     team_id = parse_team_id(args.team)
@@ -134,10 +143,17 @@ def main(argv: list[str] | None = None) -> int:
             continue
         team_map = fetch_team_map(gid)
         game_stats = fetch_game_stats(gid)
+        penalty_counts = {}
+        if args.penalties:
+            for tid in (home_id, away_id):
+                penalty_counts[tid] = parse_penalties(logs, team_map, tid)[0]
         for tid in (home_id, away_id):
             parsed = parse_game(logs, team_map, tid)
             for key in STAT_KEYS:
                 stats[tid][key] += parsed.get(key, 0)
+            if args.penalties:
+                for penalty_type in PENALTY_TYPE_ORDER:
+                    stats[tid][penalty_type] += penalty_counts[tid].get(penalty_type, 0)
             own = game_stats.get(tid) or {}
             stats[tid]["pim"] += int(own.get("penalty_minutes") or 0)
 
@@ -192,6 +208,25 @@ def main(argv: list[str] | None = None) -> int:
     print_table(pp_header, pp_table)
     print("\n=== Меньшинство (PK) ===")
     print_table(pk_header, pk_table)
+    if args.penalties:
+        penalty_table = []
+        for i, r in enumerate(rows, 1):
+            total = sum(r[penalty_type] for penalty_type in PENALTY_TYPE_ORDER)
+            per_game = f"{total / r['games']:.2f}" if r["games"] else "—"
+            penalty_table.append((
+                i,
+                r["group"] or "—",
+                r["team"],
+                r["games"],
+                *(r[penalty_type] for penalty_type in PENALTY_TYPE_ORDER),
+                total,
+                per_game,
+            ))
+        print("\n=== Штрафы команд (minor_penalty, major_penalty) ===")
+        print_table(
+            ("#", "Дивизион", "Команда", "И", *PENALTY_TYPE_ORDER, "Всего", "За матч"),
+            penalty_table,
+        )
     print("PP% — голы в большинстве / попытки большинства; Проп. в больш. — пропущенные шайбы при нашем "
           "большинстве (голы соперника в меньшинстве).\n"
           "PK% — (попытки меньшинства − пропущено) / попытки; Сейвы PK% — отражённые броски в меньшинстве; "
